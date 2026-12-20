@@ -33,7 +33,24 @@ SpannerCG serves one shared code graph to a whole team. Which commands you run d
 
 ## Get started
 
-Every step is one command plus what you should see. SpannerCG runs on Node.js 22.16 or later.
+SpannerCG requires Node.js 22.16 or later. If you don't have an instance yet, see [Run locally with Spanner Omni](#run-locally-with-spanner-omni-instead-of-cloud-spanner) or [Onboard repos as the platform team](#onboard-repos-as-the-platform-team).
+
+If you already have access to an instance, paste this prompt into a coding agent that can run commands or edit its settings:
+
+```text
+Install SpannerCG for this coding agent only. Follow the official setup guide:
+https://github.com/cloudspannerecosystem/spannercg/blob/main/using-spannercg.md#configure-your-agents
+
+Check for an existing setup first. If needed, install the official plugin
+or, if this agent doesn't support it, add the SpannerCG MCP server over stdio.
+Reuse my connection or ask which instance to use. Don't create cloud
+resources or index repositories.
+
+Verify the connection by calling spannercg_list_repos. If I need to sign in
+or start a new session first, tell me how to finish setup and verify it.
+```
+
+For manual setup, follow the plugin instructions below or go directly to [DeepSeek Harness CLI and Desktop](using-spannercg.md#deepseek-harness-cli-and-desktop).
 
 ### Install as an agent plugin (recommended for engineers)
 

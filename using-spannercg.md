@@ -9,6 +9,7 @@ You never index anything. You read graphs that the platform team already publish
 - [Prerequisites](#prerequisites)
 - [How your agent uses SpannerCG](#how-your-agent-uses-spannercg)
 - [Configure your agents](#configure-your-agents)
+  - [DeepSeek Harness CLI and Desktop](#deepseek-harness-cli-and-desktop)
 - [Ask questions about a repo](#ask-questions-about-a-repo)
 - [Ask questions across repos](#ask-questions-across-repos)
 - [Search code in the dashboard](#search-code-in-the-dashboard)
@@ -30,7 +31,7 @@ You don't call these tools yourself. The agent picks them up automatically after
 
 ## Configure your agents
 
-You can configure your agents either by installing the **SpannerCG plugin** (recommended for Antigravity, Claude Code, Codex, and team-wide rollouts) or via the **CLI installer** (`spannercg install`, for other coding agents).
+Use the **SpannerCG plugin** for Antigravity, Claude Code, Codex, or team-wide rollouts. For [DeepSeek Harness](#deepseek-harness-cli-and-desktop), configure the MCP server manually. For other agents, try the **CLI installer** (`spannercg install`).
 
 ### Install as an agent plugin (recommended)
 
@@ -133,9 +134,63 @@ The output is similar to the following:
 
 Adapt this block to your agent's MCP configuration format, then restart the agent. For a TOML example, run `spannercg install --print-config codex`.
 
+### DeepSeek Harness CLI and Desktop
+
+Once you've [connected to SpannerCG](#prerequisites), DeepSeek Harness (DSH) CLI and Desktop can query the same indexes. Configure the MCP server separately in each DSH profile you use.
+
+#### CLI
+
+With the [SpannerCG CLI installed](README.md#install-the-cli-platform-team-and-other-coding-agents), save this [DSH profile patch](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md#profiles) as `spannercg.yml`:
+
+```yaml
+- insert:
+    - id: mcp-spannercg
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: spannercg
+        transport: stdio
+        command: spannercg
+        args: [serve, --mcp]
+```
+
+If you prefer `npx`, replace the last two lines with `command: npx` and `args: ['-y', '@google-cloud/spannercg', 'serve', '--mcp']`, keeping the same indentation.
+
+From the directory containing `spannercg.yml`, start the web profile with the patch for this launch:
+
+```bash
+dsh web --patch ./spannercg.yml
+```
+
+To keep the server enabled, add the entire `- insert:` block to the top-level list in `$DSH_HOME/profiles/web/cordis.patch.yml` (default: `~/.dsh/profiles/web/cordis.patch.yml`). If the file contains an empty list (`[]`), replace it with the block. Then start `dsh web` without `--patch`.
+
+#### Desktop
+
+Open **Connectors**, add an MCP server named `spannercg`, and choose the local command option. Choose one of the following commands. Enter each argument in a separate field in the order shown, then save the connector.
+
+| Installation | Command | Arguments |
+|---|---|---|
+| Global CLI | `spannercg` | `serve`, `--mcp` |
+| Run with npm | `npx` | `-y`, `@google-cloud/spannercg`, `serve`, `--mcp` |
+
+If Desktop can't find the command, enter its absolute path. On macOS or Linux, use `command -v spannercg` or `command -v npx` to find it. If the command starts but can't find `node`, include the directory containing Node.js in the connector's `PATH`.
+
+#### Verify the connection
+
+In a new DSH session, ask:
+
+> Use `spannercg_list_repos` to show me the indexed repos and their revisions.
+
+Pick a repo from the list and substitute its ID and a known function name in this prompt:
+
+> Use `spannercg_explore` with repo `<repo-id>` to find `<function-name>`. Which file defines it?
+
+Check that both tool calls succeeded and that the file path matches the indexed revision. An empty repo list means the connection worked, but there are no repos to query yet.
+
+To disconnect, remove the Desktop connector, omit the temporary `--patch` option, or remove the persistent patch entry.
+
 ### Uninstall
 
-To remove the server from every configured agent, run the following command:
+To remove the server from agents configured by `spannercg install`, run the following command:
 
 ```bash
 spannercg uninstall
