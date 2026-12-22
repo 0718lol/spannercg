@@ -9,7 +9,6 @@ You never index anything. You read graphs that the platform team already publish
 - [Prerequisites](#prerequisites)
 - [How your agent uses SpannerCG](#how-your-agent-uses-spannercg)
 - [Configure your agents](#configure-your-agents)
-  - [Configure DeepSeek Harness](#configure-deepseek-harness)
 - [Ask questions about a repo](#ask-questions-about-a-repo)
 - [Ask questions across repos](#ask-questions-across-repos)
 - [Search code in the dashboard](#search-code-in-the-dashboard)
@@ -31,7 +30,7 @@ You don't call these tools yourself. The agent picks them up automatically after
 
 ## Configure your agents
 
-Use the **SpannerCG plugin** for Antigravity, Claude Code, Codex, or team-wide rollouts. For [DeepSeek Harness](#configure-deepseek-harness), configure the MCP server manually. For other agents, try the **CLI installer** (`spannercg install`).
+Use the **SpannerCG plugin** for Antigravity, Claude Code, Codex, or team-wide rollouts. For other supported agents, use the **CLI installer** (`spannercg install`). For [DeepSeek Harness](#configure-deepseek-harness) or other MCP agents, configure the MCP server manually.
 
 ### Install as an agent plugin (recommended)
 
@@ -136,9 +135,9 @@ Adapt this block to your agent's MCP configuration format, then restart the agen
 
 ### Configure DeepSeek Harness
 
-You can use the same SpannerCG indexes in the DeepSeek Harness (DSH) CLI and desktop app. After you [connect to your instance](#prerequisites), configure the MCP server in each DSH profile that you use.
+You can use the same SpannerCG indexes in the DeepSeek Harness (DSH) CLI and desktop app. First, [connect to your instance](README.md#connect-as-an-individual-engineer) (if you haven't installed the SpannerCG CLI globally, run `npx -y @google-cloud/spannercg connect`), then configure the MCP server in DSH.
 
-#### Configure the CLI
+#### Configure the DSH CLI
 
 1. Save the following [DSH profile patch](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md#profiles) as `spannercg.yml`:
 
@@ -168,7 +167,7 @@ You can use the same SpannerCG indexes in the DeepSeek Harness (DSH) CLI and des
 
    The patch applies until you stop DSH.
 
-3. Optional: To load the patch each time you start the web profile, add the entire `- insert:` block to the top-level list in `$DSH_HOME/profiles/web/cordis.patch.yml`. The default path is `~/.dsh/profiles/web/cordis.patch.yml`. If the list is empty (`[]`), replace it with the block. The next time you start DSH, run `dsh web` without the `--patch` flag.
+3. Optional: To load the patch automatically, add the entire `- insert:` block to the top-level list in `$DSH_HOME/profiles/web/cordis.patch.yml` (for the `web` profile only) or `$DSH_HOME/cordis.patch.yml` (for all profiles). The default `$DSH_HOME` is `~/.dsh`. If the file contains an empty list (`[]`), replace it with the block; otherwise, append the block without overwriting existing entries. The next time you start DSH, run `dsh web` without the `--patch` flag.
 
 #### Configure the desktop app
 
@@ -198,11 +197,11 @@ If the app can't find the command, enter the absolute path to the executable. On
 
    > Use `spannercg_explore` to find `FUNCTION_NAME` in `REPO_ID`. Which file defines the function?
 
-3. Check that both tool calls succeeded and that the file path matches the indexed revision.
+3. Verify that both tool calls succeed and that the file path matches the indexed revision.
 
 #### Disconnect SpannerCG
 
-In the desktop app, remove the connector. In the CLI, remove the SpannerCG entry from the profile patch or omit `--patch` if you used a temporary patch.
+In the desktop app or web UI, open the `spannercg` server in **Connectors** and click **Delete**. In the DSH CLI, remove the SpannerCG entry from your `cordis.patch.yml` file, or omit `--patch` if you used a temporary patch.
 
 ### Uninstall
 
