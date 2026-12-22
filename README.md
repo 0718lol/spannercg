@@ -8,6 +8,7 @@
 
 - [The two roles](#the-two-roles)
 - [Get started](#get-started)
+  - [Ask your coding agent to set up SpannerCG](#ask-your-coding-agent-to-set-up-spannercg)
   - [Install as an agent plugin (recommended for engineers)](#install-as-an-agent-plugin-recommended-for-engineers)
   - [Install the CLI (platform team and other coding agents)](#install-the-cli-platform-team-and-other-coding-agents)
   - [Connect as an individual engineer](#connect-as-an-individual-engineer)
@@ -33,24 +34,31 @@ SpannerCG serves one shared code graph to a whole team. Which commands you run d
 
 ## Get started
 
-SpannerCG requires Node.js 22.16 or later. If you don't have an instance yet, see [Run locally with Spanner Omni](#run-locally-with-spanner-omni-instead-of-cloud-spanner) or [Onboard repos as the platform team](#onboard-repos-as-the-platform-team).
+SpannerCG requires Node.js 22.16 or later. If you don't have access to a Spanner instance, you can [run Spanner Omni locally](#run-locally-with-spanner-omni-instead-of-cloud-spanner) or [set up a shared instance for your team](#onboard-repos-as-the-platform-team).
 
-If you already have access to an instance, paste this prompt into a coding agent that can run commands or edit its settings:
+### Ask your coding agent to set up SpannerCG
+
+If your coding agent can run commands or edit its settings, copy the following prompt into a chat with your agent:
 
 ```text
-Install SpannerCG for this coding agent only. Follow the official setup guide:
+Set up SpannerCG for this agent only. Follow the instructions in the
+SpannerCG guide:
 https://github.com/cloudspannerecosystem/spannercg/blob/main/using-spannercg.md#configure-your-agents
 
-Check for an existing setup first. If needed, install the official plugin
-or, if this agent doesn't support it, add the SpannerCG MCP server over stdio.
-Reuse my connection or ask which instance to use. Don't create cloud
-resources or index repositories.
+Reuse the existing SpannerCG configuration if available. For a new setup,
+install the SpannerCG plugin or configure the SpannerCG MCP server over
+stdio if this agent doesn't support the plugin.
 
-Verify the connection by calling spannercg_list_repos. If I need to sign in
-or start a new session first, tell me how to finish setup and verify it.
+If I don't have a connection, ask me which instance to use. Don't create
+cloud resources or index repositories.
+
+Call spannercg_list_repos and show me the result. If I need to sign in
+or start a new session, tell me how to finish setup and verify the connection.
 ```
 
-For manual setup, follow the plugin instructions below or go directly to [DeepSeek Harness CLI and Desktop](using-spannercg.md#deepseek-harness-cli-and-desktop).
+If the connection succeeds, your agent lists the indexed repositories or tells you that the instance has no indexed repositories.
+
+To configure your agent manually, [install the plugin](#install-as-an-agent-plugin-recommended-for-engineers) or follow the [DeepSeek Harness setup instructions](using-spannercg.md#configure-deepseek-harness).
 
 ### Install as an agent plugin (recommended for engineers)
 

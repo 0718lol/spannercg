@@ -9,7 +9,7 @@ You never index anything. You read graphs that the platform team already publish
 - [Prerequisites](#prerequisites)
 - [How your agent uses SpannerCG](#how-your-agent-uses-spannercg)
 - [Configure your agents](#configure-your-agents)
-  - [DeepSeek Harness CLI and Desktop](#deepseek-harness-cli-and-desktop)
+  - [Configure DeepSeek Harness](#configure-deepseek-harness)
 - [Ask questions about a repo](#ask-questions-about-a-repo)
 - [Ask questions across repos](#ask-questions-across-repos)
 - [Search code in the dashboard](#search-code-in-the-dashboard)
@@ -31,7 +31,7 @@ You don't call these tools yourself. The agent picks them up automatically after
 
 ## Configure your agents
 
-Use the **SpannerCG plugin** for Antigravity, Claude Code, Codex, or team-wide rollouts. For [DeepSeek Harness](#deepseek-harness-cli-and-desktop), configure the MCP server manually. For other agents, try the **CLI installer** (`spannercg install`).
+Use the **SpannerCG plugin** for Antigravity, Claude Code, Codex, or team-wide rollouts. For [DeepSeek Harness](#configure-deepseek-harness), configure the MCP server manually. For other agents, try the **CLI installer** (`spannercg install`).
 
 ### Install as an agent plugin (recommended)
 
@@ -134,59 +134,75 @@ The output is similar to the following:
 
 Adapt this block to your agent's MCP configuration format, then restart the agent. For a TOML example, run `spannercg install --print-config codex`.
 
-### DeepSeek Harness CLI and Desktop
+### Configure DeepSeek Harness
 
-Once you've [connected to SpannerCG](#prerequisites), DeepSeek Harness (DSH) CLI and Desktop can query the same indexes. Configure the MCP server separately in each DSH profile you use.
+You can use the same SpannerCG indexes in the DeepSeek Harness (DSH) CLI and desktop app. After you [connect to your instance](#prerequisites), configure the MCP server in each DSH profile that you use.
 
-#### CLI
+#### Configure the CLI
 
-With the [SpannerCG CLI installed](README.md#install-the-cli-platform-team-and-other-coding-agents), save this [DSH profile patch](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md#profiles) as `spannercg.yml`:
+1. Save the following [DSH profile patch](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md#profiles) as `spannercg.yml`:
 
-```yaml
-- insert:
-    - id: mcp-spannercg
-      name: '@deepseek-ai/dsh-mcp-client'
-      config:
-        serverName: spannercg
-        transport: stdio
-        command: spannercg
-        args: [serve, --mcp]
-```
+   ```yaml
+   - insert:
+       - id: mcp-spannercg
+         name: '@deepseek-ai/dsh-mcp-client'
+         config:
+           serverName: spannercg
+           transport: stdio
+           command: spannercg
+           args: [serve, --mcp]
+   ```
 
-If you prefer `npx`, replace the last two lines with `command: npx` and `args: ['-y', '@google-cloud/spannercg', 'serve', '--mcp']`, keeping the same indentation.
+   If you haven't [installed the SpannerCG CLI](README.md#install-the-cli-platform-team-and-other-coding-agents), replace the `command` and `args` fields with the following lines. Keep both fields at the same indentation level as `transport`.
 
-From the directory containing `spannercg.yml`, start the web profile with the patch for this launch:
+   ```yaml
+   command: npx
+   args: ['-y', '@google-cloud/spannercg', 'serve', '--mcp']
+   ```
 
-```bash
-dsh web --patch ./spannercg.yml
-```
+2. In the directory where you saved `spannercg.yml`, run the following command to start the web profile:
 
-To keep the server enabled, add the entire `- insert:` block to the top-level list in `$DSH_HOME/profiles/web/cordis.patch.yml` (default: `~/.dsh/profiles/web/cordis.patch.yml`). If the file contains an empty list (`[]`), replace it with the block. Then start `dsh web` without `--patch`.
+   ```bash
+   dsh web --patch ./spannercg.yml
+   ```
 
-#### Desktop
+   The patch applies until you stop DSH.
 
-Open **Connectors**, add an MCP server named `spannercg`, and choose the local command option. Choose one of the following commands. Enter each argument in a separate field in the order shown, then save the connector.
+3. Optional: To load the patch each time you start the web profile, add the entire `- insert:` block to the top-level list in `$DSH_HOME/profiles/web/cordis.patch.yml`. The default path is `~/.dsh/profiles/web/cordis.patch.yml`. If the list is empty (`[]`), replace it with the block. The next time you start DSH, run `dsh web` without the `--patch` flag.
 
-| Installation | Command | Arguments |
-|---|---|---|
-| Global CLI | `spannercg` | `serve`, `--mcp` |
-| Run with npm | `npx` | `-y`, `@google-cloud/spannercg`, `serve`, `--mcp` |
+#### Configure the desktop app
 
-If Desktop can't find the command, enter its absolute path. On macOS or Linux, use `command -v spannercg` or `command -v npx` to find it. If the command starts but can't find `node`, include the directory containing Node.js in the connector's `PATH`.
+1. In **Connectors**, add an MCP server.
+2. In the **Name** field, enter `spannercg`.
+3. Select **Local command**.
+4. Enter the command for your installation. Add each argument in a separate field in the order shown.
+
+   | Installation | Command | Arguments |
+   |---|---|---|
+   | Global SpannerCG CLI | `spannercg` | `serve`, `--mcp` |
+   | Run with `npx` | `npx` | `-y`, `@google-cloud/spannercg`, `serve`, `--mcp` |
+
+5. Click **Save**.
+
+If the app can't find the command, enter the absolute path to the executable. On macOS or Linux, run `command -v spannercg` or `command -v npx` to find the path. If the app can't find `node`, add the directory that contains `node` to the connector's `PATH` environment variable.
 
 #### Verify the connection
 
-In a new DSH session, ask:
+1. In a new DSH session, enter the following prompt:
 
-> Use `spannercg_list_repos` to show me the indexed repos and their revisions.
+   > Use `spannercg_list_repos` to list the indexed repositories and their revisions.
 
-Pick a repo from the list and substitute its ID and a known function name in this prompt:
+   If the instance has no indexed repositories, the connection works, but you need an indexed repository to complete the next step.
 
-> Use `spannercg_explore` with repo `<repo-id>` to find `<function-name>`. Which file defines it?
+2. In the following prompt, replace `REPO_ID` with an ID from the list and `FUNCTION_NAME` with the name of a function in that repository:
 
-Check that both tool calls succeeded and that the file path matches the indexed revision. An empty repo list means the connection worked, but there are no repos to query yet.
+   > Use `spannercg_explore` to find `FUNCTION_NAME` in `REPO_ID`. Which file defines the function?
 
-To disconnect, remove the Desktop connector, omit the temporary `--patch` option, or remove the persistent patch entry.
+3. Check that both tool calls succeeded and that the file path matches the indexed revision.
+
+#### Disconnect SpannerCG
+
+In the desktop app, remove the connector. In the CLI, remove the SpannerCG entry from the profile patch or omit `--patch` if you used a temporary patch.
 
 ### Uninstall
 
