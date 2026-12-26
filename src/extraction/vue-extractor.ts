@@ -129,27 +129,39 @@ export class VueExtractor {
     content: string;
     startLine: number;
     isSetup: boolean;
-    isTypeScript: boolean;
+    scriptLanguage: Language;
   }> {
     const blocks: Array<{
       content: string;
       startLine: number;
       isSetup: boolean;
-      isTypeScript: boolean;
+      scriptLanguage: Language;
     }> = [];
 
-    const scriptRegex = /<script(\s[^>]*)?>(?<content>[\s\S]*?)<\/script>/g;
+    // Quote-aware opening tag so `>` inside attributes like Vue 3.3+
+    // `generic="T extends Record<string, any>"` does not terminate the tag early.
+    const scriptRegex = /(<script(\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?>)([\s\S]*?)<\/script\s*>/gi;
     let match;
 
     while ((match = scriptRegex.exec(this.source)) !== null) {
-      const attrs = match[1] || '';
-      const content = match.groups?.content || match[2] || '';
+      const openingTag = match[1] || '';
+      const attrs = match[2] || '';
+      const content = match[3] || '';
 
-      // Detect TypeScript from lang attribute
-      const isTypeScript = /lang\s*=\s*["'](ts|typescript)["']/.test(attrs);
+      // Detect script language from lang attribute (ts, typescript, tsx, jsx).
+      const langMatch = attrs.match(/\blang\s*=\s*["']([^"']+)["']/i);
+      const rawLang = langMatch?.[1]?.trim().toLowerCase() ?? '';
+      let scriptLanguage: Language = 'javascript';
+      if (rawLang === 'tsx') {
+        scriptLanguage = isLanguageSupported('tsx') ? 'tsx' : 'typescript';
+      } else if (rawLang === 'ts' || rawLang === 'typescript') {
+        scriptLanguage = 'typescript';
+      } else if (rawLang === 'jsx') {
+        scriptLanguage = isLanguageSupported('jsx') ? 'jsx' : 'javascript';
+      }
 
       // Detect <script setup>
-      const isSetup = /\bsetup\b/.test(attrs);
+      const isSetup = /\bsetup\b/i.test(attrs);
 
       // Calculate the 0-indexed line where the content begins. The content
       // starts right after the opening tag's `>` — its leading `\n` is part
@@ -158,7 +170,6 @@ export class VueExtractor {
       // script-block symbol down a line).
       const beforeScript = this.source.substring(0, match.index);
       const scriptTagLine = (beforeScript.match(/\n/g) || []).length;
-      const openingTag = match[0].substring(0, match[0].indexOf('>') + 1);
       const openingTagLines = (openingTag.match(/\n/g) || []).length;
       const contentStartLine = scriptTagLine + openingTagLines; // 0-indexed line
 
@@ -166,7 +177,7 @@ export class VueExtractor {
         content,
         startLine: contentStartLine,
         isSetup,
-        isTypeScript,
+        scriptLanguage,
       });
     }
 
@@ -177,10 +188,10 @@ export class VueExtractor {
    * Process a script block by delegating to TreeSitterExtractor
    */
   private processScriptBlock(
-    block: { content: string; startLine: number; isSetup: boolean; isTypeScript: boolean },
+    block: { content: string; startLine: number; isSetup: boolean; scriptLanguage: Language },
     componentNodeId: string
   ): void {
-    const scriptLanguage: Language = block.isTypeScript ? 'typescript' : 'javascript';
+    const scriptLanguage = block.scriptLanguage;
 
     // Check if the script language parser is available
     if (!isLanguageSupported(scriptLanguage)) {
@@ -256,7 +267,7 @@ export class VueExtractor {
     // also correctly handles nested <template> tags (v-if / slots), which a
     // single non-greedy <template>…</template> match would mis-bound.
     const coveredRanges: Array<[number, number]> = [];
-    const blockRegex = /<(script|style)(\s[^>]*)?>[\s\S]*?<\/\1>/g;
+    const blockRegex = /<(script|style)(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?>[\s\S]*?<\/\1\s*>/gi;
     let blockMatch;
     while ((blockMatch = blockRegex.exec(this.source)) !== null) {
       const startLine = (this.source.substring(0, blockMatch.index).match(/\n/g) || []).length;

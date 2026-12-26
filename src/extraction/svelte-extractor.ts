@@ -130,18 +130,21 @@ export class SvelteExtractor {
       isTypeScript: boolean;
     }> = [];
 
-    const scriptRegex = /<script(\s[^>]*)?>(?<content>[\s\S]*?)<\/script>/g;
+    // Quote-aware opening tag so `>` inside attributes like Svelte 5
+    // `generics="T extends Record<string, any>"` does not terminate the tag early.
+    const scriptRegex = /(<script(\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?>)([\s\S]*?)<\/script\s*>/gi;
     let match;
 
     while ((match = scriptRegex.exec(this.source)) !== null) {
-      const attrs = match[1] || '';
-      const content = match.groups?.content || match[2] || '';
+      const openingTag = match[1] || '';
+      const attrs = match[2] || '';
+      const content = match[3] || '';
 
       // Detect TypeScript from lang attribute
-      const isTypeScript = /lang\s*=\s*["'](ts|typescript)["']/.test(attrs);
+      const isTypeScript = /\blang\s*=\s*["'](ts|typescript)["']/i.test(attrs);
 
-      // Detect module script
-      const isModule = /context\s*=\s*["']module["']/.test(attrs);
+      // Detect module script (Svelte 4 `context="module"` and Svelte 5 `module`)
+      const isModule = /\bcontext\s*=\s*["']module["']|\bmodule\b/i.test(attrs);
 
       // Calculate the 0-indexed line where the content begins. The content
       // starts right after the opening tag's `>` — its leading `\n` is part
@@ -150,7 +153,6 @@ export class SvelteExtractor {
       // script-block symbol down a line).
       const beforeScript = this.source.substring(0, match.index);
       const scriptTagLine = (beforeScript.match(/\n/g) || []).length;
-      const openingTag = match[0].substring(0, match[0].indexOf('>') + 1);
       const openingTagLines = (openingTag.match(/\n/g) || []).length;
       const contentStartLine = scriptTagLine + openingTagLines; // 0-indexed line
 
@@ -243,7 +245,7 @@ export class SvelteExtractor {
     const coveredRanges: Array<[number, number]> = [];
 
     // Find all <script>...</script> and <style>...</style> ranges
-    const tagRegex = /<(script|style)(\s[^>]*)?>[\s\S]*?<\/\1>/g;
+    const tagRegex = /<(script|style)(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?>[\s\S]*?<\/\1\s*>/gi;
     let tagMatch;
     while ((tagMatch = tagRegex.exec(this.source)) !== null) {
       const startLine = (this.source.substring(0, tagMatch.index).match(/\n/g) || []).length;
@@ -299,7 +301,7 @@ export class SvelteExtractor {
   private extractTemplateComponents(componentNodeId: string): void {
     // Build ranges covered by <script> and <style> blocks to skip them
     const coveredRanges: Array<[number, number]> = [];
-    const tagRegex = /<(script|style)(\s[^>]*)?>[\s\S]*?<\/\1>/g;
+    const tagRegex = /<(script|style)(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?>[\s\S]*?<\/\1\s*>/gi;
     let tagMatch;
     while ((tagMatch = tagRegex.exec(this.source)) !== null) {
       const startLine = (this.source.substring(0, tagMatch.index).match(/\n/g) || []).length;
