@@ -22,10 +22,12 @@
  * directory so the resolver can rewrite `@scope/ui/widgets` →
  * `packages/ui/widgets` and then run normal extension/index resolution.
  *
- * Scope deliberately small for v1 (mirrors path-aliases.ts):
+ * Scope:
  *   - reads `workspaces` (array OR `{ packages: [...] }`) from package.json,
- *     plus a minimal `pnpm-workspace.yaml` `packages:` list
- *   - expands one level of `*` / `**` globs (`packages/*`, `apps/*`)
+ *     plus a `pnpm-workspace.yaml` `packages:` list (with `#` comments and
+ *     inline comments)
+ *   - normalizes leading `./`, honours `!` negation patterns, and expands
+ *     single-segment `*`, multi-segment wildcards, and recursive `**` globs
  *   - subpath resolution is directory-based (`@scope/ui/sub` → `<ui>/sub`);
  *     it does NOT yet honour a member's `exports` map or `main` field
  *   - returns null when the project declares no workspaces, so single-
@@ -64,8 +66,24 @@ export function loadWorkspacePackages(projectRoot: string): WorkspacePackages | 
   const byName = new Map<string, string>();
 
   const patterns = readWorkspaceGlobs(projectRoot);
-  for (const pattern of patterns) {
+  const negatives: string[] = [];
+  const positives: string[] = [];
+  for (const raw of patterns) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('!')) {
+      const neg = normalizeWorkspacePattern(trimmed.slice(1));
+      if (neg) negatives.push(neg);
+    } else {
+      const pos = normalizeWorkspacePattern(trimmed);
+      if (pos) positives.push(pos);
+    }
+  }
+  const negativeMatchers = negatives.map(compileWorkspaceGlob);
+
+  for (const pattern of positives) {
     for (const dir of expandWorkspaceGlob(projectRoot, pattern)) {
+      if (negativeMatchers.some((re) => re.test(dir))) continue;
       const pkgName = readPackageName(path.join(projectRoot, dir));
       // First declaration wins — workspace patterns are tried in order.
       if (pkgName && !byName.has(pkgName)) byName.set(pkgName, dir);
@@ -110,7 +128,7 @@ function readOhpmMain(projectRoot: string, dirRel: string): string | null {
   if (typeof main !== 'string' || !main.trim()) return null;
   const entryAbs = path.resolve(projectRoot, dirRel, main.trim());
   const entryRel = path.relative(projectRoot, entryAbs).replace(/\\/g, '/');
-  if (entryRel.startsWith('..')) return null;
+  if (isOutsideRoot(entryRel)) return null;
   return entryRel;
 }
 
@@ -168,7 +186,7 @@ function collectOhpmFileDeps(projectRoot: string): Map<string, string> {
       for (const [name, target] of deps) {
         const targetAbs = path.resolve(abs, target);
         const targetRel = path.relative(projectRoot, targetAbs).replace(/\\/g, '/');
-        if (targetRel.startsWith('..')) continue; // escapes the project
+        if (isOutsideRoot(targetRel)) continue; // escapes the project
         const existing = byName.get(name);
         if (existing === undefined) {
           if (!ambiguous.has(name)) byName.set(name, targetRel);
@@ -270,54 +288,178 @@ function readWorkspaceGlobs(projectRoot: string): string[] {
 }
 
 /**
- * Minimal pnpm-workspace.yaml `packages:` extractor. Handles the only shape
- * pnpm actually uses:
- *   packages:
- *     - 'packages/*'
- *     - "apps/*"
- *     - tools/build
+ * Minimal pnpm-workspace.yaml `packages:` extractor. Handles quoted/unquoted
+ * list entries, full-line `#` comments (including at column 0), and inline
+ * `#` comments after values.
  */
 function parsePnpmPackages(yaml: string): string[] {
   const out: string[] = [];
   const lines = yaml.split(/\r?\n/);
   let inPackages = false;
   for (const line of lines) {
-    if (/^\s*packages\s*:/.test(line)) {
+    const trimmed = line.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    if (/^\s*packages\s*:(?:\s*#.*)?$/.test(line)) {
       inPackages = true;
       continue;
     }
     if (inPackages) {
-      const item = line.match(/^\s*-\s*(.+?)\s*$/);
+      const item = line.match(/^\s*-\s+(.+)$/);
       if (item) {
-        out.push(item[1]!.replace(/^['"]|['"]$/g, ''));
+        const value = parseYamlScalar(item[1]!);
+        if (value) out.push(value);
         continue;
       }
-      // A non-list, non-blank line ends the `packages:` block.
-      if (line.trim() !== '' && !/^\s/.test(line)) inPackages = false;
+      // A non-list, non-comment top-level key ends the `packages:` block.
+      if (!/^\s/.test(line)) inPackages = false;
     }
   }
   return out;
 }
 
-/** Expand one level of a `packages/*` / `apps/**` glob to member dirs. */
-function expandWorkspaceGlob(projectRoot: string, pattern: string): string[] {
-  const norm = pattern.replace(/\\/g, '/').replace(/\/+$/, '');
-  const star = norm.indexOf('*');
-  if (star === -1) return [norm]; // exact directory
+/** Extract a single YAML list scalar, respecting single/double quotes and stripping inline `#` comments. */
+function parseYamlScalar(raw: string): string {
+  const s = raw.trim();
+  if (s.startsWith("'")) {
+    const end = s.indexOf("'", 1);
+    return end === -1 ? s.slice(1).trim() : s.slice(1, end);
+  }
+  if (s.startsWith('"')) {
+    let out = '';
+    for (let i = 1; i < s.length; i++) {
+      if (s[i] === '\\' && i + 1 < s.length) {
+        out += s[++i]!;
+        continue;
+      }
+      if (s[i] === '"') return out;
+      out += s[i]!;
+    }
+    return out;
+  }
+  // Unquoted: `#` preceded by whitespace starts an inline comment.
+  const commentIdx = s.search(/\s+#/);
+  return (commentIdx === -1 ? s : s.slice(0, commentIdx)).trim();
+}
 
-  // Everything before the wildcard segment is the base to enumerate.
-  const base = norm.slice(0, star).replace(/\/+$/, '');
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(path.join(projectRoot, base), { withFileTypes: true });
-  } catch {
-    return [];
+function isOutsideRoot(rel: string): boolean {
+  return rel === '..' || rel.startsWith('..' + path.sep) || rel.startsWith('../') || path.isAbsolute(rel);
+}
+
+function normalizeWorkspacePattern(pattern: string): string {
+  return pattern
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^(?:\.\/)+/, '')
+    .replace(/\/+$/, '');
+}
+
+const WORKSPACE_WALK_MAX_DEPTH = 6;
+const WORKSPACE_WALK_DIR_BUDGET = 4000;
+const WORKSPACE_SKIP_DIRS = new Set([
+  'node_modules', '.git', '.spannercg', 'dist', 'build', 'out', '.next', '.nuxt', '.svelte-kit',
+]);
+
+function segmentToRegex(seg: string): RegExp {
+  const escaped = seg.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*');
+  return new RegExp(`^${escaped}$`);
+}
+
+function compileWorkspaceGlob(pattern: string): RegExp {
+  const parts = pattern.split('/').filter(Boolean);
+  let rx = '^';
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    const isFirst = i === 0;
+    const isLast = i === parts.length - 1;
+    if (part === '**') {
+      if (isFirst && isLast) rx += '.*';
+      else if (isFirst) rx += '(?:.+/)?';
+      else if (isLast) rx += '(?:/.*)?';
+      else rx += '(?:/.*)?/';
+    } else {
+      const seg = part.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*');
+      const needsSlash = !isFirst && parts[i - 1] !== '**';
+      rx += (needsSlash ? '/' : '') + seg;
+    }
   }
+  rx += '$';
+  return new RegExp(rx);
+}
+
+/** Expand workspace globs (`packages/*`, nested wildcards, `packages/**`, `pkg-*`) to member dirs. */
+function expandWorkspaceGlob(projectRoot: string, pattern: string): string[] {
+  const norm = normalizeWorkspacePattern(pattern);
+  if (!norm || norm === '.') return [];
+  if (!norm.includes('*')) return [norm];
+
+  const segments = norm.split('/').filter(Boolean);
   const out: string[] = [];
-  for (const e of entries) {
-    if (!e.isDirectory() || e.name.startsWith('.') || e.name === 'node_modules') continue;
-    out.push(base ? `${base}/${e.name}` : e.name);
-  }
+  const seen = new Set<string>();
+  let visited = 0;
+
+  const walk = (rel: string, segIdx: number, depth: number): void => {
+    if (visited >= WORKSPACE_WALK_DIR_BUDGET || depth > WORKSPACE_WALK_MAX_DEPTH) return;
+
+    if (segIdx >= segments.length) {
+      if (rel && !seen.has(rel)) {
+        seen.add(rel);
+        out.push(rel);
+      }
+      return;
+    }
+
+    const seg = segments[segIdx]!;
+    const abs = rel ? path.join(projectRoot, rel) : projectRoot;
+
+    if (seg === '**') {
+      // Zero-segment match (e.g. `packages/**` matching `packages` or `a/**/b` matching `a/b`)
+      walk(rel, segIdx + 1, depth);
+      if (depth >= WORKSPACE_WALK_MAX_DEPTH) return;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(abs, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const e of entries) {
+        if (!e.isDirectory() || e.name.startsWith('.') || WORKSPACE_SKIP_DIRS.has(e.name)) continue;
+        if (++visited > WORKSPACE_WALK_DIR_BUDGET) return;
+        const child = rel ? `${rel}/${e.name}` : e.name;
+        walk(child, segIdx, depth + 1);
+      }
+      return;
+    }
+
+    if (!seg.includes('*')) {
+      const nextRel = rel ? `${rel}/${seg}` : seg;
+      const nextAbs = path.join(projectRoot, nextRel);
+      try {
+        if (!fs.statSync(nextAbs).isDirectory()) return;
+      } catch {
+        return;
+      }
+      if (++visited > WORKSPACE_WALK_DIR_BUDGET) return;
+      walk(nextRel, segIdx + 1, depth + 1);
+      return;
+    }
+
+    const re = segmentToRegex(seg);
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(abs, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith('.') || WORKSPACE_SKIP_DIRS.has(e.name)) continue;
+      if (!re.test(e.name)) continue;
+      if (++visited > WORKSPACE_WALK_DIR_BUDGET) return;
+      const child = rel ? `${rel}/${e.name}` : e.name;
+      walk(child, segIdx + 1, depth + 1);
+    }
+  };
+
+  walk('', 0, 0);
   return out;
 }
 
