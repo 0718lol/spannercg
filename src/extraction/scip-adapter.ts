@@ -55,6 +55,12 @@ class WireReader {
     let result = 0;
     let shift = 0;
     for (;;) {
+      if (this.pos >= this.end) {
+        throw new Error('scip-adapter: truncated varint');
+      }
+      if (shift > 63) {
+        throw new Error('scip-adapter: varint exceeds 64 bits');
+      }
       const b = this.buf[this.pos++]!;
       result += shift < 28 ? (b & 0x7f) << shift : (b & 0x7f) * 2 ** shift;
       if ((b & 0x80) === 0) return result;
@@ -70,6 +76,9 @@ class WireReader {
 
   bytes(): Buffer {
     const len = this.varint();
+    if (!Number.isSafeInteger(len) || len < 0 || this.pos + len > this.end) {
+      throw new Error(`scip-adapter: truncated length-delimited field (need ${len} bytes, ${this.end - this.pos} remaining)`);
+    }
     const out = this.buf.subarray(this.pos, this.pos + len);
     this.pos += len;
     return out;
@@ -77,6 +86,9 @@ class WireReader {
 
   sub(): WireReader {
     const len = this.varint();
+    if (!Number.isSafeInteger(len) || len < 0 || this.pos + len > this.end) {
+      throw new Error(`scip-adapter: truncated submessage (need ${len} bytes, ${this.end - this.pos} remaining)`);
+    }
     const r = new WireReader(this.buf, this.pos, this.pos + len);
     this.pos += len;
     return r;
@@ -84,15 +96,22 @@ class WireReader {
 
   skip(wireType: number): void {
     if (wireType === 0) this.varint();
-    else if (wireType === 1) this.pos += 8;
-    else if (wireType === 2) {
+    else if (wireType === 1) {
+      if (this.pos + 8 > this.end) throw new Error('scip-adapter: truncated 64-bit field');
+      this.pos += 8;
+    } else if (wireType === 2) {
       // NOT `this.pos += this.varint()`: JS evaluates the lvalue's current
       // value BEFORE the call, discarding varint()'s own advance — every
       // unknown length-delimited field then lands short and desyncs.
       const len = this.varint();
+      if (!Number.isSafeInteger(len) || len < 0 || this.pos + len > this.end) {
+        throw new Error(`scip-adapter: truncated length-delimited skip (need ${len} bytes, ${this.end - this.pos} remaining)`);
+      }
       this.pos += len;
-    } else if (wireType === 5) this.pos += 4;
-    else throw new Error(`scip-adapter: unsupported wire type ${wireType}`);
+    } else if (wireType === 5) {
+      if (this.pos + 4 > this.end) throw new Error('scip-adapter: truncated 32-bit field');
+      this.pos += 4;
+    } else throw new Error(`scip-adapter: unsupported wire type ${wireType}`);
   }
 
   packedVarints(): number[] {
@@ -397,6 +416,11 @@ export function parseSymbolName(symbol: string): { name: string; shape: 'method'
     shape = 'method';
     nameEnd = symbol.lastIndexOf('(');
     if (nameEnd <= 0) return null;
+  } else if (symbol.endsWith('!')) {
+    // SCIP Macro descriptor (e.g. `rust-analyzer cargo crate 0.1.0 my_macro!`).
+    shape = 'method';
+    nameEnd = symbol.length - 1;
+    if (nameEnd <= 0) return null;
   } else if (symbol.endsWith('#')) {
     shape = 'type';
     nameEnd = symbol.length - 1;
@@ -408,9 +432,20 @@ export function parseSymbolName(symbol: string): { name: string; shape: 'method'
   }
   let name: string;
   if (symbol[nameEnd - 1] === '`') {
-    const open = symbol.lastIndexOf('`', nameEnd - 2);
+    // SCIP escapes literal backticks inside backticked identifiers as doubled ``.
+    let open = -1;
+    for (let i = nameEnd - 2; i >= 0; i--) {
+      if (symbol[i] === '`') {
+        if (i > 0 && symbol[i - 1] === '`') {
+          i--; // skip doubled escaped backtick
+          continue;
+        }
+        open = i;
+        break;
+      }
+    }
     if (open < 0) return null;
-    name = symbol.slice(open + 1, nameEnd - 1);
+    name = symbol.slice(open + 1, nameEnd - 1).replace(/``/g, '`');
   } else {
     let start = nameEnd;
     while (start > 0 && !'/#.`] '.includes(symbol[start - 1]!)) start--;
